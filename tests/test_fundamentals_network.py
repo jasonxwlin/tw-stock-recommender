@@ -117,25 +117,71 @@ REVENUE_HTML = (
 )
 
 
-def test_fetch_monthly_revenue_decodes_big5_and_parses_target_symbol():
+def _isolated_revenue_cache(tmp_path):
+    """Point the revenue cache at a temp file and reset the in-memory copy."""
+    return mock.patch.multiple(f, _REVENUE_CACHE_FILE=tmp_path / "rev.json", _REVENUE_CACHE=None,
+                               _REVENUE_FAILED=set(), _REVENUE_CACHE_RUN={})
+
+
+def test_fetch_monthly_revenue_decodes_big5_and_parses_target_symbol(tmp_path):
     resp = mock.Mock()
     resp.content = REVENUE_HTML.encode('big5')
-    with mock.patch.object(f.requests, "get", return_value=resp):
+    with _isolated_revenue_cache(tmp_path), mock.patch.object(f.requests, "get", return_value=resp):
         rows = f.fetch_monthly_revenue('2330', is_otc=False, months=1)
     assert len(rows) == 1
     assert rows[0]['yoy_pct'] == 12.34
 
 
-def test_fetch_monthly_revenue_skips_months_with_request_failures():
-    with mock.patch.object(f.requests, "get", side_effect=Exception("boom")):
+def test_fetch_monthly_revenue_skips_months_with_request_failures(tmp_path):
+    with _isolated_revenue_cache(tmp_path), \
+         mock.patch.object(f.requests, "get", side_effect=Exception("boom")):
         assert f.fetch_monthly_revenue('2330', is_otc=False, months=2) == []
+        assert f.fetch_monthly_revenue('2454', is_otc=False, months=2) == []
+        assert f.requests.get.call_count == 2   # each failed month tried once per run
+        assert f._REVENUE_CACHE == {}           # …and never cached to disk
 
 
-def test_fetch_monthly_revenue_skips_months_with_no_match():
+def test_fetch_monthly_revenue_skips_months_with_no_match(tmp_path):
     resp = mock.Mock()
     resp.content = REVENUE_HTML.encode('big5')
-    with mock.patch.object(f.requests, "get", return_value=resp):
+    with _isolated_revenue_cache(tmp_path), mock.patch.object(f.requests, "get", return_value=resp):
         assert f.fetch_monthly_revenue('9999', is_otc=False, months=1) == []
+
+
+def test_revenue_page_fetched_once_and_reused_across_stocks_and_runs(tmp_path):
+    # One MOPS page = whole market; re-downloading it per stock got the IP refused.
+    resp = mock.Mock()
+    resp.content = REVENUE_HTML.encode('big5')
+    with _isolated_revenue_cache(tmp_path), mock.patch.object(f, "_revenue_month_final", return_value=True):
+        with mock.patch.object(f.requests, "get", return_value=resp) as m:
+            f.fetch_monthly_revenue('2330', is_otc=False, months=1)
+            f.fetch_monthly_revenue('9999', is_otc=False, months=1)
+        assert m.call_count == 1
+        f._REVENUE_CACHE = None   # new process: served from the disk cache
+        with mock.patch.object(f.requests, "get", side_effect=Exception("offline")):
+            assert f.fetch_monthly_revenue('2330', is_otc=False, months=1)[0]['yoy_pct'] == 12.34
+
+
+def test_revenue_month_still_filling_in_is_not_cached_to_disk(tmp_path):
+    # Last month's page grows until the 10th — caching it early would freeze
+    # late filers out forever.
+    resp = mock.Mock()
+    resp.content = REVENUE_HTML.encode('big5')
+    with _isolated_revenue_cache(tmp_path), mock.patch.object(f, "_revenue_month_final", return_value=False):
+        with mock.patch.object(f.requests, "get", return_value=resp) as m:
+            f.fetch_monthly_revenue('2330', is_otc=False, months=1)
+            f.fetch_monthly_revenue('2330', is_otc=False, months=1)
+        assert m.call_count == 1          # reused within the run
+        assert f._REVENUE_CACHE == {}     # …but not persisted
+
+
+def test_revenue_month_final_from_15th_of_next_month():
+    with mock.patch.object(f, "date", wraps=date) as m_date:
+        m_date.today.return_value = date(2026, 12, 14)
+        assert not f._revenue_month_final(date(2026, 11, 1))
+        assert f._revenue_month_final(date(2026, 10, 1))
+        m_date.today.return_value = date(2027, 1, 15)
+        assert f._revenue_month_final(date(2026, 12, 1))
 
 
 # ── fetch_quality_trend ──────────────────────────────────────────────────────

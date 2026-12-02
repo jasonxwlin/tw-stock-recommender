@@ -129,14 +129,16 @@ def _fmt_market(r: dict, w: int) -> list[str]:
 def _fmt_institutional(r: dict, w: int) -> list[str]:
     inst = r.get('inst_summary', {})
     if not inst:
-        return []
+        return ["-" * w, "  三大法人: 資料無法完整取得（證交所限流或連線失敗），本次籌碼分不計"]
 
     def streak(b, s):
         return f"連買{b}日" if b else (f"連賣{s}日" if s else "持平")
 
+    as_of = inst.get('as_of', '')
+    as_of = f"資料日 {as_of[4:6]}/{as_of[6:]}，" if len(as_of) == 8 else ""
     return [
         "-" * w,
-        "  三大法人 (近5日累積，萬股):",
+        f"  三大法人 ({as_of}近5日累積，萬股):",
         f"    外資: 今日{inst['f_today']:+,}萬股  近5日{inst['f5']:+,}萬股"
         f"  [{streak(inst['f_buy'],inst['f_sell'])}]",
         f"    投信: 今日{inst['t_today']:+,}萬股  近5日{inst['t5']:+,}萬股"

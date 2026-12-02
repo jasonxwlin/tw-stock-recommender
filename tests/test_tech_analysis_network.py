@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 import numpy as np
@@ -145,6 +145,7 @@ def _twse_row(symbol='2330'):
 
 
 def test_fetch_twse_day_parses_matching_row():
+    ta._INST_DAY_CACHE.clear()
     data = {'stat': 'OK', 'data': [_twse_row('9999'), _twse_row('2330')]}
     with mock.patch.object(ta.requests, "get", return_value=_resp(json_data=data)):
         row = ta._fetch_twse_day("20260101", "2330")
@@ -152,15 +153,34 @@ def test_fetch_twse_day_parses_matching_row():
 
 
 def test_fetch_twse_day_returns_none_when_stat_not_ok_or_symbol_missing():
+    ta._INST_DAY_CACHE.clear()
     with mock.patch.object(ta.requests, "get", return_value=_resp(json_data={'stat': 'ERROR'})):
         assert ta._fetch_twse_day("20260101", "2330") is None
+    ta._INST_DAY_CACHE.clear()
     with mock.patch.object(ta.requests, "get", return_value=_resp(json_data={'stat': 'OK', 'data': []})):
         assert ta._fetch_twse_day("20260101", "2330") is None
 
 
 def test_fetch_twse_day_swallows_exceptions():
+    ta._INST_DAY_CACHE.clear()
     with mock.patch.object(ta.requests, "get", side_effect=Exception("boom")):
         assert ta._fetch_twse_day("20260101", "2330") is None
+
+
+def test_inst_table_fetched_once_per_date_and_failures_not_cached():
+    # One whole-market response serves every symbol (the per-symbol refetch is
+    # what tripped TWSE's HTTP 428); a failed request must not be cached.
+    ta._INST_DAY_CACHE.clear()
+    data = {'stat': 'OK', 'data': [_twse_row('2330'), _twse_row('2454')]}
+    with mock.patch.object(ta.requests, "get", return_value=_resp(json_data=data)) as m:
+        assert ta._fetch_twse_day("20260102", "2330") is not None
+        assert ta._fetch_twse_day("20260102", "2454") is not None
+    assert m.call_count == 1
+    flood = _resp(status_code=428)
+    flood.raise_for_status.side_effect = ta.requests.HTTPError("428")
+    with mock.patch.object(ta.requests, "get", return_value=flood):
+        assert ta._fetch_inst_table('twse', "20260103") is None
+    assert ('twse', "20260103") not in ta._INST_DAY_CACHE
 
 
 def _tpex_row(symbol='1234'):
@@ -170,6 +190,7 @@ def _tpex_row(symbol='1234'):
 
 
 def test_fetch_tpex_day_parses_matching_row_from_aadata():
+    ta._INST_DAY_CACHE.clear()
     data = {'aaData': [_tpex_row('1234')]}
     with mock.patch.object(ta.requests, "get", return_value=_resp(json_data=data)):
         row = ta._fetch_tpex_day("20260101", "1234")
@@ -177,6 +198,7 @@ def test_fetch_tpex_day_parses_matching_row_from_aadata():
 
 
 def test_fetch_tpex_day_falls_back_to_data_key_and_handles_no_match():
+    ta._INST_DAY_CACHE.clear()
     data = {'data': [_tpex_row('1234')]}
     with mock.patch.object(ta.requests, "get", return_value=_resp(json_data=data)):
         assert ta._fetch_tpex_day("20260101", "9999") is None
@@ -184,28 +206,57 @@ def test_fetch_tpex_day_falls_back_to_data_key_and_handles_no_match():
 
 
 def test_fetch_tpex_day_swallows_exceptions():
+    ta._INST_DAY_CACHE.clear()
     with mock.patch.object(ta.requests, "get", side_effect=Exception("boom")):
         assert ta._fetch_tpex_day("20260101", "1234") is None
 
 
 # ── fetch_institutional ──────────────────────────────────────────────────────
 
-def test_fetch_institutional_aggregates_and_caps_at_n_days():
-    rows = [{'date': f"2026{i:04d}", 'foreign': i, 'trust': i, 'dealer': 0, 'total': i}
-            for i in range(1, 30)]
-    with mock.patch.object(ta, "_fetch_twse_day", side_effect=lambda dt, sym: rows.pop() if rows else None):
+def _fake_tables(failed=()):
+    """Weekdays trade (symbol 2330 present, foreign = day-of-month), weekends
+    are empty tables, dates in `failed` are request failures (None)."""
+    def table(market, dt):
+        if dt in failed:
+            return None
+        d = datetime.strptime(dt, '%Y%m%d')
+        if d.weekday() >= 5:
+            return {}
+        row = ['2330'] + ['0'] * 20
+        row[4], row[10], row[18] = str(d.day), '1', '1'
+        return {'2330': row}
+    return table
+
+
+def test_fetch_institutional_walks_newest_first_skips_holidays_caps_at_n_days():
+    with mock.patch.object(ta, "_fetch_inst_table", side_effect=_fake_tables()):
         df = ta.fetch_institutional("2330", is_otc=False, n_days=5)
     assert len(df) == 5
-    assert list(df.columns) >= ['date', 'foreign', 'trust', 'dealer', 'total']
+    dates = df['date'].tolist()
+    assert dates == sorted(dates, reverse=True)
+    assert all(datetime.strptime(x, '%Y%m%d').weekday() < 5 for x in dates)
+    # newest weekday on or before today
+    newest = datetime.now()
+    while newest.weekday() >= 5:
+        newest -= timedelta(days=1)
+    assert dates[0] == newest.strftime('%Y%m%d')
 
 
-def test_fetch_institutional_uses_tpex_fetcher_when_otc():
-    with mock.patch.object(ta, "_fetch_tpex_day", return_value=None) as m_tpex, \
-         mock.patch.object(ta, "_fetch_twse_day", return_value=None) as m_twse:
+def test_fetch_institutional_aborts_on_failed_day_instead_of_skipping_it():
+    # A gap would make an older day pose as 今日 and splice streaks across it.
+    failed = {(datetime.now() - timedelta(days=i)).strftime('%Y%m%d') for i in range(2, 5)}
+    with mock.patch.object(ta, "_fetch_inst_table", side_effect=_fake_tables(failed)), \
+         mock.patch.object(ta.time, "sleep") as m_sleep:
+        df = ta.fetch_institutional("2330", is_otc=False, n_days=5)
+    assert df.empty
+    assert m_sleep.called   # retried once before giving up
+
+
+def test_fetch_institutional_uses_tpex_market_when_otc():
+    with mock.patch.object(ta, "_fetch_inst_table", return_value={}) as m:
         df = ta.fetch_institutional("1234", is_otc=True, n_days=3)
     assert df.empty
-    assert m_tpex.called
-    assert not m_twse.called
+    assert all(c.args[0] == 'tpex' for c in m.call_args_list)
 
 
 # ── fetch_vix ─────────────────────────────────────────────────────────────────
