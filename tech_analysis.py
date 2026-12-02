@@ -10,9 +10,9 @@ import json
 import os
 import re
 import sys
+import time
 import traceback
 import warnings
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -91,78 +91,96 @@ def _parse_num(s: str) -> int:
         return 0
 
 
-def _fetch_twse_day(date_str: str, symbol: str) -> dict | None:
+# T86 / TPEx return the WHOLE market for a date, so one response serves every
+# symbol — cached per process. Fetching it per-symbol (8 stocks × 54 days ≈ 430
+# requests) tripped TWSE's anti-flood (HTTP 428) and silently dropped days.
+_INST_DAY_CACHE: dict[tuple[str, str], dict[str, list]] = {}
+
+
+def _fetch_inst_table(market: str, date_str: str) -> dict[str, list] | None:
+    """{symbol: row} for one date; {} if no trading that day (holiday / not yet
+    published); None if the request failed (network, HTTP 428) — never cached."""
+    key = (market, date_str)
+    if key in _INST_DAY_CACHE:
+        return _INST_DAY_CACHE[key]
     try:
-        r = requests.get(
-            'https://www.twse.com.tw/rwd/zh/fund/T86',
-            params={'response': 'json', 'date': date_str, 'selectType': 'ALLBUT0999'},
-            headers=_TWSE_HDR, timeout=12,
-        )
-        d = r.json()
-        if d.get('stat') != 'OK':
-            return None
-        for row in d.get('data', []):
-            if str(row[0]).strip() == symbol:
-                return {
-                    'date':    date_str,
-                    'foreign': _parse_num(row[4]) + _parse_num(row[7]),
-                    'trust':   _parse_num(row[10]),
-                    'dealer':  _parse_num(row[11]),
-                    'total':   _parse_num(row[18]),
-                }
+        if market == 'twse':
+            r = requests.get(
+                'https://www.twse.com.tw/rwd/zh/fund/T86',
+                params={'response': 'json', 'date': date_str, 'selectType': 'ALLBUT0999'},
+                headers=_TWSE_HDR, timeout=12,
+            )
+            r.raise_for_status()
+            d = r.json()
+            rows = d.get('data', []) if d.get('stat') == 'OK' else []
+        else:
+            tpex_date = datetime.strptime(date_str, '%Y%m%d').strftime('%Y/%m/%d')
+            r = requests.get(
+                'https://www.tpex.org.tw/web/stock/3insti/daily_trade/3itrade_hedge_result.php',
+                params={'l': 'zh-tw', 'o': 'json', 'se': 'EW', 't': 'D', 'd': tpex_date},
+                headers=_TPEX_HDR, timeout=12,
+            )
+            r.raise_for_status()
+            d = r.json()
+            rows = d.get('aaData') or d.get('data', [])
     except Exception:
-        pass
-    return None
+        return None
+    table = {str(row[0]).strip(): row for row in rows}
+    _INST_DAY_CACHE[key] = table
+    return table
+
+
+def _fetch_twse_day(date_str: str, symbol: str) -> dict | None:
+    row = (_fetch_inst_table('twse', date_str) or {}).get(symbol)
+    if row is None:
+        return None
+    return {
+        'date':    date_str,
+        'foreign': _parse_num(row[4]) + _parse_num(row[7]),
+        'trust':   _parse_num(row[10]),
+        'dealer':  _parse_num(row[11]),
+        'total':   _parse_num(row[18]),
+    }
 
 
 def _fetch_tpex_day(date_str: str, symbol: str) -> dict | None:
-    try:
-        tpex_date = datetime.strptime(date_str, '%Y%m%d').strftime('%Y/%m/%d')
-        r = requests.get(
-            'https://www.tpex.org.tw/web/stock/3insti/daily_trade/3itrade_hedge_result.php',
-            params={'l': 'zh-tw', 'o': 'json', 'se': 'EW', 't': 'D', 'd': tpex_date},
-            headers=_TPEX_HDR, timeout=12,
-        )
-        d = r.json()
-        for row in (d.get('aaData') or d.get('data', [])):
-            if str(row[0]).strip() == symbol:
-                return {
-                    'date':    date_str,
-                    'foreign': _parse_num(row[4]) + _parse_num(row[7]),
-                    'trust':   _parse_num(row[10]),
-                    'dealer':  _parse_num(row[13]),
-                    'total':   _parse_num(row[17]),
-                }
-    except Exception:
-        pass
-    return None
+    row = (_fetch_inst_table('tpex', date_str) or {}).get(symbol)
+    if row is None:
+        return None
+    return {
+        'date':    date_str,
+        'foreign': _parse_num(row[4]) + _parse_num(row[7]),
+        'trust':   _parse_num(row[10]),
+        'dealer':  _parse_num(row[13]),
+        'total':   _parse_num(row[17]),
+    }
+
+
+INST_RETRY_WAIT = 3   # seconds before the single retry of a failed day
 
 
 def fetch_institutional(symbol: str, is_otc: bool = False, n_days: int = 20) -> pd.DataFrame:
-    """Last `n_days` of 三大法人 net buy/sell, fetched in parallel across up to 54 calendar days."""
-    fn       = _fetch_tpex_day if is_otc else _fetch_twse_day
-    dates    = [(datetime.now() - timedelta(days=i)).strftime('%Y%m%d') for i in range(1, 55)]
+    """Last `n_days` trading days of 三大法人 net buy/sell, walked newest → oldest
+    (today included — before ~15:00 it's simply not published yet and skipped).
+
+    A day whose request fails (after one retry) aborts with an empty frame: a gap
+    would shift 「今日」 to an older day and splice streaks across it, so the
+    institutional score is skipped rather than computed from partial data."""
+    market  = 'tpex' if is_otc else 'twse'
+    day_fn  = _fetch_tpex_day if is_otc else _fetch_twse_day
     results: list[dict] = []
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(fn, dt, symbol): dt for dt in dates}
-        for fut in as_completed(futures):
-            row = fut.result()
-            if row:
-                results.append(row)
+    for i in range(55):
+        dt = (datetime.now() - timedelta(days=i)).strftime('%Y%m%d')
+        if _fetch_inst_table(market, dt) is None:
+            time.sleep(INST_RETRY_WAIT)
+            if _fetch_inst_table(market, dt) is None:
+                return pd.DataFrame()
+        row = day_fn(dt, symbol)
+        if row:
+            results.append(row)
             if len(results) >= n_days:
-                for f in futures:
-                    f.cancel()
                 break
-
-    if not results:
-        return pd.DataFrame()
-    return (
-        pd.DataFrame(results)
-        .sort_values('date', ascending=False)
-        .reset_index(drop=True)
-        .head(n_days)
-    )
+    return pd.DataFrame(results)
 
 
 def _consecutive(lst: list[int]) -> tuple[int, int]:
@@ -271,6 +289,8 @@ def analyze_institutional(df_inst: pd.DataFrame) -> tuple[int, list[tuple], dict
         signals.append(f10_sig)
 
     summary = _institutional_summary(foreign, trust, total, cum5, streaks)
+    if 'date' in df_inst:
+        summary['as_of'] = str(df_inst['date'].iloc[0])
     return score, signals, summary
 
 

@@ -26,6 +26,7 @@ from tech_analysis import (  # pylint: disable=wrong-import-position
 )
 
 _VALUATION_CACHE_FILE = Path(__file__).parent / "data" / "valuation_cache.json"
+_REVENUE_CACHE_FILE   = Path(__file__).parent / "data" / "revenue_cache.json"
 _TWSE_HDR = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.twse.com.tw/'}
 _TPEX_HDR = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.tpex.org.tw/'}
 _MOPS_HDR = {'User-Agent': 'Mozilla/5.0'}
@@ -59,20 +60,28 @@ def _months_back(n: int) -> list[date]:
 # across N stocks only needs ~N fresh requests (this month) instead of ~12N,
 # which is what was tripping TWSE's anti-flood protection (HTTP 428).
 
-def _load_valuation_cache() -> dict:
-    if _VALUATION_CACHE_FILE.exists():
+def _load_json(path: Path) -> dict:
+    if path.exists():
         try:
-            return json.loads(_VALUATION_CACHE_FILE.read_text())
+            return json.loads(path.read_text())
         except (json.JSONDecodeError, OSError):
             return {}
     return {}
 
 
-def _save_valuation_cache(cache: dict) -> None:
+def _save_json(path: Path, obj: dict) -> None:
     try:
-        _VALUATION_CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=0))
+        path.write_text(json.dumps(obj, ensure_ascii=False, indent=0))
     except OSError:
         pass
+
+
+def _load_valuation_cache() -> dict:
+    return _load_json(_VALUATION_CACHE_FILE)
+
+
+def _save_valuation_cache(cache: dict) -> None:
+    _save_json(_VALUATION_CACHE_FILE, cache)
 
 
 def _fetch_pe_pb_twse_month(symbol: str, first_of_month: date) -> list[dict]:
@@ -228,14 +237,62 @@ _REV_ROW_RE = re.compile(
 )
 
 
-def _parse_revenue_yoy(html: str, symbol: str) -> float | None:
+def _parse_revenue_table(html: str) -> dict[str, float]:
+    """{symbol: YoY %} for every company on one MOPS monthly page."""
+    out = {}
     for m in _REV_ROW_RE.finditer(html):
-        if m.group(1) == symbol:
-            try:
-                return float(m.group(7))
-            except ValueError:
-                return None
-    return None
+        try:
+            out[m.group(1)] = float(m.group(7))
+        except ValueError:
+            pass
+    return out
+
+
+def _parse_revenue_yoy(html: str, symbol: str) -> float | None:
+    return _parse_revenue_table(html).get(symbol)
+
+
+# ponytail: each MOPS page is the whole market for one month, and a published
+# month never changes — so it's parsed once and cached to disk (gitignored,
+# ~20KB/month). Re-downloading it per stock (6 months × N stocks) got the IP
+# refused by MOPS (SSL handshake failure) and silently emptied the YoY column.
+_REVENUE_CACHE: dict | None = None
+_REVENUE_FAILED: set[str] = set()
+_REVENUE_CACHE_RUN: dict[str, dict[str, float]] = {}
+
+
+def _revenue_month_final(d: date) -> bool:
+    """Companies file monthly revenue by the 10th of the next month, so a
+    month's page is complete (safe to cache forever) from the 15th onward."""
+    y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    return date.today() >= date(y, m, 15)
+
+
+def _revenue_month(market: str, d: date) -> dict[str, float]:
+    global _REVENUE_CACHE  # pylint: disable=global-statement
+    if _REVENUE_CACHE is None:
+        _REVENUE_CACHE = _load_json(_REVENUE_CACHE_FILE)
+    key = f"{market}/{d.year}-{d.month:02d}"
+    if key in _REVENUE_CACHE:
+        return _REVENUE_CACHE[key]
+    if key in _REVENUE_CACHE_RUN:
+        return _REVENUE_CACHE_RUN[key]
+    if key in _REVENUE_FAILED:   # already failed this run — don't hammer MOPS per stock
+        return {}
+    url = f"https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{_roc_year(d)}_{d.month}_0.html"
+    try:
+        html = requests.get(url, headers=_MOPS_HDR, timeout=10).content.decode('big5', errors='ignore')
+    except Exception:
+        html = ''
+    table = _parse_revenue_table(html)
+    if not table:  # refused / not published yet → retried on the next run
+        _REVENUE_FAILED.add(key)
+    elif _revenue_month_final(d):
+        _REVENUE_CACHE[key] = table
+        _save_json(_REVENUE_CACHE_FILE, _REVENUE_CACHE)
+    else:  # still filling in (filing deadline is the 10th) — this run only
+        _REVENUE_CACHE_RUN[key] = table
+    return table
 
 
 def fetch_monthly_revenue(symbol: str, is_otc: bool, months: int = 6) -> list[dict]:
@@ -245,12 +302,7 @@ def fetch_monthly_revenue(symbol: str, is_otc: bool, months: int = 6) -> list[di
     market = 'otc' if is_otc else 'sii'
     out = []
     for d in reversed(_months_back(months + 1)[1:]):
-        url = f"https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{_roc_year(d)}_{d.month}_0.html"
-        try:
-            html = requests.get(url, headers=_MOPS_HDR, timeout=10).content.decode('big5', errors='ignore')
-        except Exception:
-            continue
-        yoy = _parse_revenue_yoy(html, symbol)
+        yoy = _revenue_month(market, d).get(symbol)
         if yoy is not None:
             out.append({'year_month': f"{d.year}/{d.month:02d}", 'yoy_pct': yoy})
     return out

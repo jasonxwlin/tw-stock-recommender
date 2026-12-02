@@ -254,6 +254,14 @@ def test_fmt_report_renders_all_sections():
     for must_have in ('2330', '台積電', '技術指標快照', '總體市場指標', '三大法人',
                        '歷史回測', '▶ 未來一週建議'):
         assert must_have in report
+    assert '資料日 01/01' in report   # latest institutional day is shown
+
+
+def test_fmt_report_says_institutional_not_scored_when_missing():
+    df     = ta.calc_indicators(_make_ohlcv(n=40))
+    result = ta.analyze(df, 'X', pd.DataFrame())
+    assert result['inst_score'] == 0
+    assert '本次籌碼分不計' in ta.fmt_report(result)
 
 
 def test_fmt_report_flags_upcoming_earnings_date():
