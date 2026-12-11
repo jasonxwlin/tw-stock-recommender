@@ -83,7 +83,8 @@ def fetch_twii_regime(years: float = 3.6, end_date: datetime | None = None) -> p
     """
     end   = end_date or datetime.now()
     start = end - timedelta(days=int(years * 365.25) + 250)
-    df = yf.download('^TWII', start=start, end=end, progress=False, auto_adjust=True)
+    # yf.download 的 end 不含當天，加一天才會包含 end 當天的 K 棒
+    df = yf.download('^TWII', start=start, end=end + timedelta(days=1), progress=False, auto_adjust=True)
     if df.empty:
         return pd.Series(dtype=float)
     if isinstance(df.columns, pd.MultiIndex):
@@ -111,7 +112,8 @@ def fetch_extended(symbol: str, years: float = 3.5, end_date: datetime | None = 
     start = end - timedelta(days=int(years * 365.25))
     for suffix in ['.TW', '.TWO']:
         ticker = f'{symbol}{suffix}'
-        df = yf.download(ticker, start=start, end=end, progress=False, auto_adjust=True)
+        # yf.download 的 end 不含當天，加一天才會包含 end 當天的 K 棒
+        df = yf.download(ticker, start=start, end=end + timedelta(days=1), progress=False, auto_adjust=True)
         if not df.empty:
             if isinstance(df.columns, pd.MultiIndex):
                 df.columns = df.columns.get_level_values(0)
