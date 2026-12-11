@@ -1,0 +1,16 @@
+# Snyk (https://snyk.io) policy file — `snyk test` in pr-checks.yml reads this.
+version: v1.25.0
+ignore:
+  SNYK-PYTHON-CURLCFFI-23775794:
+    - '*':
+        reason: >-
+          SSRF in curl_cffi's allow_redirects='safe' mode (incomplete
+          is_internal_ip check). No fixed curl_cffi release exists yet
+          (0.17.1 is latest; yfinance 1.8.0 requires >=0.17). Not reachable
+          here: yfinance only calls curl_cffi with allow_redirects=True
+          against fixed Yahoo hosts, never 'safe', and this is a local CLI,
+          not a server. Expiry forces a re-check — drop this once a fixed
+          curl_cffi ships.
+        expires: 2027-01-11T00:00:00.000Z
+        created: 2026-12-11T00:00:00.000Z
+patch: {}
