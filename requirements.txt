@@ -1,3 +1,6 @@
+# yfinance pulls in curl_cffi; SNYK-PYTHON-CURLCFFI-23775794 (no fix released
+# yet, vulnerable 'safe'-redirect path unused by yfinance) is ignored in .snyk
+# until 2027-01-11 — remove the ignore once a fixed curl_cffi is out.
 yfinance>=0.2.0
 ta>=0.10.0
 # 2.33.0 floor clears 3 medium-severity requests CVEs Snyk flagged: .netrc
