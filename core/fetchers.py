@@ -81,7 +81,9 @@ def fetch_price_data(symbol: str) -> tuple[pd.DataFrame, str]:
     start = end - timedelta(days=400)  # ~285 trading days, enough for MA200
     for suffix in [".TW", ".TWO"]:
         ticker = f"{symbol}{suffix}"
-        df = yf.download(ticker, start=start, end=end, progress=False, auto_adjust=False)
+        # yf.download 的 end 不含當天，加一天才會包含今天的 K 棒
+        df = yf.download(ticker, start=start, end=end + timedelta(days=1),
+                         progress=False, auto_adjust=False)
         if not df.empty:
             if isinstance(df.columns, pd.MultiIndex):
                 df.columns = df.columns.get_level_values(0)
