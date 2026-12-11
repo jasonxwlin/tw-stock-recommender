@@ -29,6 +29,10 @@ python3 fundamentals.py 2330
 # Reference only — no sentiment score, does not feed into tech_analysis.py's recommendation
 python3 news.py 2330
 
+# List the latest 股癌 (Gooaye) podcast episodes (no args). Reference only — the
+# workflow web-searches community notes for the content; nothing is scored
+python3 podcast.py
+
 # Run 3-year walk-forward backtest for a stock
 python3 backtest_annual.py 2330
 
@@ -55,8 +59,8 @@ keeps working unchanged: `core/fetchers.py` (price/company/earnings data + indic
 calculation), `core/conditions.py` (`build_conditions()`), `core/backtest_engine.py`
 (`compute_outcomes()`/`backtest_conditions()`/`baseline_stats()`), `core/market_indicators.py`
 (`fetch_vix()`/`fetch_buffett_indicator()`), `core/report.py` (`fmt_report()`/`fmt_summary_table()`/`DISCLAIMER`).
-Repo root keeps only the four CLI entry points (`tech_analysis.py`, `fundamentals.py`,
-`news.py`, `backtest_annual.py`); `core/` modules import each other as `core.X`.
+Repo root keeps only the CLI entry points (`tech_analysis.py`, `fundamentals.py`,
+`news.py`, `podcast.py`, `backtest_annual.py`); `core/` modules import each other as `core.X`.
 Cache files live in `data/` (`valuation_cache.json`, `taifex_net_pos_cache.json`).
 Institutional-investor fetching/scoring, futures positioning, macro events,
 `analyze()`, and `main()` stay in `tech_analysis.py` itself.
@@ -97,6 +101,10 @@ Also independent, also imports ticker resolution from `tech_analysis.py`. Unlike
 - `fetch_yahoo_news()` — English headlines from yfinance's `Ticker.news`, trailing 7 days, mostly US/global-investor angle.
 
 Both parsing functions (`_parse_google_news_xml`, `_parse_yahoo_news_items`) are separated from their network calls so they're unit-testable (see `tests/test_news.py`); both fail independently and silently like the other modules.
+
+### `podcast.py` — 股癌 podcast snapshot (reference only)
+
+Lists the latest episodes of 股癌 (Gooaye) from the official SoundOn RSS feed (`_parse_feed()` is separated from the network call for testing; failures return `[]`). The show notes are only a one-line tagline plus sponsor copy, so the script deliberately does no more than that: the AGENTS.md workflow web-searches community notes (vocus 癌粉 posts a transcript + 重點整理 the same day) for the printed 「股癌 EPxxx 重點」 phrase and summarizes them. Audio is not transcribed — community notes were judged good enough and far cheaper.
 
 ### `backtest_annual.py` — strategy simulation
 

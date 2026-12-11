@@ -21,12 +21,13 @@ Triggered by requests like 「分析股票」「分析 台積電 聯發科」 or
 The scripts resolve names themselves. If the user gives no stocks, reuse the list from earlier in the
 conversation; if there is none, ask.
 
-Run the three scripts **one at a time, not in parallel** (TWSE/TPEx rate-limit parallel bursts):
+Run the four scripts **one at a time, not in parallel** (TWSE/TPEx rate-limit parallel bursts):
 
 ```bash
 python3 tech_analysis.py <args>    # 技術面 — the ONLY module that scores and recommends
 python3 fundamentals.py <args>     # 基本面 — reference only, no score
 python3 news.py <args>             # 消息面 — reference only, no score
+python3 podcast.py                 # 股癌 latest episodes — reference only, no score (no args)
 ```
 
 Read each script's **full** output. Never truncate with `tail` — the 7-day 重大事件 banner
@@ -55,17 +56,27 @@ Read each script's **full** output. Never truncate with `tail` — the 7-day 重
    The sentence must name the concrete news (event, number, who said what), not restate the label.
    傾向 ∈ 利多 / 偏多 / 中性 / 偏空 / 利空 / 多空交雜 — your own reading of the headlines, not a score.
    Read past clickbait titles; say so if Chinese and English coverage diverge.
-6. **綜合表** (multiple stocks):
+6. **股癌觀點（僅供參考）** — `podcast.py` lists the latest 2 episodes (date, title, tagline, link).
+   The show notes are only a tagline + sponsor copy, so get the content from **community notes**:
+   web-search the printed phrase (e.g. 「股癌 EP721 重點」) and read 1–2 of them — vocus 癌粉
+   (「YYYY-MM-DD-股癌-EPxxx-重點整理」, posted the same day) and the Substack notes are reliable.
+   Don't transcribe the audio. Write:
+   - one line per episode: 集數 + date + 大盤/持股水位 view (e.g. 「現金一成五到兩成」);
+   - which of the analyzed stocks or their 族群 he mentioned and how (say 「本集未提及」 if none);
+   - where his view agrees or conflicts with the model's signal.
+   Cite the notes as markdown links. They are fans' paraphrases, not his words — say 「據聽眾整理」.
+   If the newest episode is > 4 days old, say so. If no notes are found yet, list the episodes only.
+7. **綜合表** (multiple stocks):
    `股票 | 公司名 | 收盤價 | 技術分 | 籌碼分 | 市場趨勢 | 合計 | 建議 | 本益比 | 最新月營收年增 | 消息面傾向`
    The last three columns are informational only.
-7. `> **分析模組**: 技術面 ✅  基本面 ✅（僅供參考，不計分）  消息面 ✅（僅供參考，不計分）`
-8. **免責聲明** — the scripts print it as their last line; show it **once**, as the very last thing
+8. `> **分析模組**: 技術面 ✅  基本面 ✅（僅供參考，不計分）  消息面 ✅（僅供參考，不計分）  股癌 ✅（僅供參考，不計分）`
+9. **免責聲明** — the scripts print it as their last line; show it **once**, as the very last thing
    in the report. Don't paraphrase it or add it to instruction files — it lives in `core/report.py` (`DISCLAIMER`).
 
 ### Rules
 
-- The 加碼/減碼/持平 recommendation comes **only** from `tech_analysis.py`. Fundamentals and news
-  never change or override it — they have no score to merge in.
+- The 加碼/減碼/持平 recommendation comes **only** from `tech_analysis.py`. Fundamentals, news and
+  股癌 never change or override it — they have no score to merge in.
 - When the model's signal conflicts with fundamentals/news (e.g. 強力加碼 purely from oversold
   readings while revenue growth stalls), say so plainly. The backtest window is the past ~6 months;
   call out regimes it hasn't seen (e.g. a macro-driven selloff).
@@ -90,4 +101,5 @@ Read each script's **full** output. Never truncate with `tail` — the 7-day 重
 - Technical only: `python3 tech_analysis.py <args>` → sections 1–3 (+ 綜合表 the script prints) + 免責聲明.
 - Fundamentals only: `python3 fundamentals.py <args>` → section 4 + 免責聲明.
 - News only: `python3 news.py <args>` → section 5 + 免責聲明.
+- 股癌 only: `python3 podcast.py` → section 6 + 免責聲明.
 - 3-year strategy backtest: `python3 backtest_annual.py <code-or-name>`.

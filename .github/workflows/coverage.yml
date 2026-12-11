@@ -66,7 +66,7 @@ jobs:
         id: pylint
         run: |
           SCORE=$(pylint --exit-zero \
-            tech_analysis.py fundamentals.py news.py backtest_annual.py core/ \
+            tech_analysis.py fundamentals.py news.py podcast.py backtest_annual.py core/ \
             | grep -oP 'rated at \K[0-9.]+(?=/10)')
           echo "score=$SCORE" >> "$GITHUB_OUTPUT"
 
