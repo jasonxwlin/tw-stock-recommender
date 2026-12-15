@@ -16,6 +16,7 @@ import pandas as pd
 import requests as real_requests
 
 import tech_analysis as ta
+from core import macro_events
 
 
 def _resp(json_data=None, text="", status_code=200):
@@ -354,7 +355,7 @@ def test_fetch_macro_events_combines_all_sources(monkeypatch):
             return _resp(json_data={'release_dates': [{'date': '2026-01-25'}]})
         raise AssertionError(f"unexpected URL {url}")
 
-    with mock.patch.object(ta, "date") as mock_date, \
+    with mock.patch.object(macro_events, "date") as mock_date, \
          mock.patch.object(ta.requests, "get", side_effect=fake_get):
         mock_date.today.return_value = today
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
@@ -391,7 +392,7 @@ def test_fetch_macro_events_cpi_ppi_without_api_key(monkeypatch):
             return _resp(json_data=ff)
         return _resp(text="")
 
-    with mock.patch.object(ta, "date") as mock_date, \
+    with mock.patch.object(macro_events, "date") as mock_date, \
          mock.patch.object(ta.requests, "get", side_effect=fake_get):
         mock_date.today.return_value = today
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)

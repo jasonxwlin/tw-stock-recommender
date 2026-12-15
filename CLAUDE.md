@@ -59,12 +59,13 @@ name from them (via `__all__`) so `from tech_analysis import X` / `tech_analysis
 keeps working unchanged: `core/fetchers.py` (price/company/earnings data + indicator
 calculation), `core/conditions.py` (`build_conditions()`), `core/backtest_engine.py`
 (`compute_outcomes()`/`backtest_conditions()`/`baseline_stats()`), `core/market_indicators.py`
-(`fetch_vix()`/`fetch_buffett_indicator()`), `core/report.py` (`fmt_report()`/`fmt_summary_table()`/`DISCLAIMER`).
+(`fetch_vix()`/`fetch_buffett_indicator()`), `core/macro_events.py`
+(`fetch_macro_events()`), `core/report.py` (`fmt_report()`/`fmt_summary_table()`/`DISCLAIMER`).
 Repo root keeps only the CLI entry points (`tech_analysis.py`, `fundamentals.py`,
 `news.py`, `podcast.py`, `backtest_annual.py`); `core/` modules import each other as `core.X`.
 Cache files live in `data/` (`valuation_cache.json`, `taifex_net_pos_cache.json`).
-Institutional-investor fetching/scoring, futures positioning, macro events,
-`analyze()`, and `main()` stay in `tech_analysis.py` itself.
+Institutional-investor fetching/scoring, futures positioning, `analyze()`,
+and `main()` stay in `tech_analysis.py` itself.
 
 Data flows in this order:
 
@@ -80,7 +81,7 @@ Data flows in this order:
 
 6. **Output** — `fmt_report()` formats the full report including indicator snapshot, institutional breakdown, condition backtest table, and final recommendation. When multiple symbols are passed, `main()` also prints `fmt_summary_table()` at the end — a comparison table pre-sorted 強力加碼 → 加碼 → 持平 → 減碼 → 強力減碼 (ties broken by combined score, descending), via the shared `_REC_RANK`/`_REC_ICON` constants.
 
-`fetch_macro_events()` is a separate, informational-only overlay: scrapes FOMC (federalreserve.gov), PCE/GDP (bea.gov), CPI/PPI/NFP (ForexFactory weekly calendar JSON, no API key; FRED API as an extra source when `FRED_API_KEY` is set) for events in the next 7 days, printed once as a warning banner before the per-stock loop. `fetch_stock_earnings_date()` does the same per-stock via yfinance's earnings calendar. Neither affects scoring.
+`fetch_macro_events()` (`core/macro_events.py`) is a separate, informational-only overlay: scrapes FOMC (federalreserve.gov), PCE/GDP (bea.gov), CPI/PPI/NFP (ForexFactory weekly calendar JSON, no API key; FRED API as an extra source when `FRED_API_KEY` is set) for events in the next 7 days, printed once as a warning banner before the per-stock loop. `fetch_stock_earnings_date()` does the same per-stock via yfinance's earnings calendar. Neither affects scoring.
 
 ### `fundamentals.py` — fundamental snapshot (reference only)
 
@@ -90,7 +91,7 @@ Independent module, imports `fetch_price_data()`/`fetch_company_name()` from `te
 - **Revenue** — `fetch_monthly_revenue()` scrapes MOPS's historical monthly revenue report (`t21sc03_<roc_year>_<month>_0.html`, Big5-encoded, one whole-market page per month) for trailing YoY growth. Each page is parsed once into `{symbol: yoy}` and cached to `data/revenue_cache.json` (gitignored) — but only once the month is final (15th of the following month; filings are due by the 10th), earlier it's cached for the run only. Failed months are tried once per run, never per stock (per-stock refetching got the IP refused by MOPS). Skips the current calendar month (not yet published — MOPS releases ~10 days after month end).
 - **Profitability** — `fetch_quality_trend()` pulls trailing 4 quarters from yfinance (`quarterly_financials`/`quarterly_balance_sheet`) for single-quarter ROE (not annualized) and gross margin.
 
-All three fetches fail independently and silently (same pattern as `tech_analysis.py`'s `fetch_macro_events()`) — a missing section just prints "資料無法取得" rather than aborting the run.
+All three fetches fail independently and silently (same pattern as `core/macro_events.py`'s `fetch_macro_events()`) — a missing section just prints "資料無法取得" rather than aborting the run.
 
 Valuation months are cached to `data/valuation_cache.json` (same pattern as `data/taifex_net_pos_cache.json`) — a past month never changes once published so it's fetched once and kept forever; only the current (still-accumulating) month is re-fetched every call. TWSE's `BWIBBU` endpoint has anti-flood protection (HTTP 428) that a cold multi-month, multi-stock fetch trips almost immediately, so rather than bursting through the full 12-month target in one run, only one new past month is fetched per call — the rest of the window backfills gradually over ~12 repeated invocations.
 
