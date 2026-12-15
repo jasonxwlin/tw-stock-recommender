@@ -322,9 +322,14 @@ def fetch_quality_trend(ticker: str, quarters: int = 4) -> list[dict]:
         if qf is None or qf.empty or qbs is None or qbs.empty:
             return []
         equity_row = 'Common Stock Equity' if 'Common Stock Equity' in qbs.index else 'Stockholders Equity'
+        # Yahoo renamed the revenue row: TW tickers now report 'Operating
+        # Revenue' with no 'Total Revenue' row, which silently N/A'd every
+        # gross margin. Accept either name.
+        revenue_row = next(
+            (r for r in ('Total Revenue', 'Operating Revenue') if r in qf.index), None)
         out = []
         for col in qf.columns[:quarters]:
-            revenue = qf.at['Total Revenue', col] if 'Total Revenue' in qf.index else None
+            revenue = qf.at[revenue_row, col] if revenue_row else None
             gross   = qf.at['Gross Profit', col] if 'Gross Profit' in qf.index else None
             net     = qf.at['Net Income', col] if 'Net Income' in qf.index else None
             equity  = qbs.at[equity_row, col] if col in qbs.columns and equity_row in qbs.index else None

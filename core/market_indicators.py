@@ -65,7 +65,14 @@ def _fetch_twse_market_cap() -> tuple[float | None, str]:
             headers=_TWSE_HDR,
             timeout=10,
         )
-        for row in r.json().get('data', []):
+        payload = r.json()
+        # TWSE reshaped MI_INDEX: rows now live under tables[].data, the old
+        # top-level data[] is empty. Scan both shapes for a 總市值 row.
+        rows = list(payload.get('data', []))
+        for table in payload.get('tables', []):
+            if isinstance(table, dict):
+                rows += table.get('data', [])
+        for row in rows:
             if not isinstance(row, list):
                 continue
             row_text = ' '.join(str(c) for c in row)
@@ -109,10 +116,12 @@ def _classify_buffett_ratio(ratio: float) -> tuple[str, str]:
 def fetch_buffett_indicator() -> dict:
     """
     Taiwan Buffett Indicator = 台灣上市市值 / 台灣GDP
-    GDP: DGBAS 2023 (NT$ billion); market cap fetched live from TWSE or estimated via ^TWII.
+    GDP: DGBAS 2025 nominal (NT$ billion); market cap fetched live from TWSE
+    or estimated via ^TWII. Update the GDP constant yearly — a stale (2023)
+    denominator overstated the ratio by ~22% by late 2026.
     """
-    taiwan_gdp_bn = 23_599  # NT$ billion (2023, DGBAS 行政院主計總處)
-    gdp_year      = 2023
+    taiwan_gdp_bn = 28_820  # NT$ billion (2025 nominal GDP, DGBAS 行政院主計總處)
+    gdp_year      = 2025
 
     market_cap_bn, note = _fetch_twse_market_cap()
     if market_cap_bn is None:

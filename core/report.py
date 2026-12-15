@@ -75,7 +75,9 @@ def _fmt_futures_lines(futures: dict) -> list[str]:
     net = futures.get('net_pos')
     net_str = f"{net:+,.0f}口" if net is not None else "N/A"
     bonus_str = f"  分數調整 {futures['bonus']:+.2f}" if futures.get('bonus') else ""
-    lines = [f"    外資期貨淨部位(TXF): {net_str}{bonus_str}  ({futures.get('note', '')})"]
+    as_of = futures.get('as_of')
+    date_str = f"（資料日 {as_of[5:] if as_of else '—'}）" if as_of else ""
+    lines = [f"    外資期貨淨部位(TXF){date_str}: {net_str}{bonus_str}  ({futures.get('note', '')})"]
     short = futures.get('short_oi')
     if short is not None:
         short_str = f"{short:+,.0f}口"

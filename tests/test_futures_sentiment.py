@@ -127,3 +127,28 @@ def test_blocked_fetch_degrades_gracefully(tmp_path):
     assert result["bonus"] == 0.0
     assert result["short_bonus"] == 0.0
     assert not cache_file.exists() or json.loads(cache_file.read_text()) == {}
+
+
+def test_intraday_run_falls_back_to_previous_trading_day(tmp_path):
+    """Noon runs: today's TAIFEX futures aren't published until ~15:00, so
+    today's entry is missing — use the most recent available day, labelled."""
+    cache_file = tmp_path / "cache.json"
+    twii = _fake_twii(n=60)
+    dates = twii.index[-20:-1]  # up to yesterday; today deliberately absent
+    cache = {}
+    for i, d in enumerate(dates):
+        cache[d.strftime("%Y/%m/%d")] = {
+            "net":   -50000.0 + (i % 5) * 8000.0,
+            "short":  90000.0 + (i % 5) * 3000.0,
+        }
+    cache_file.write_text(json.dumps(cache))
+
+    with mock.patch.object(ta, "FUTURES_CACHE_FILE", cache_file), \
+         mock.patch("yfinance.download", return_value=twii), \
+         mock.patch.object(ta, "fetch_futures_net_position", return_value=(None, None)):
+        result = ta.fetch_futures_sentiment()
+
+    yesterday = twii.index[-2].strftime("%Y/%m/%d")
+    assert result["as_of"] == yesterday
+    assert result["net_pos"] == cache[yesterday]["net"]
+    assert result["short_oi"] == cache[yesterday]["short"]
