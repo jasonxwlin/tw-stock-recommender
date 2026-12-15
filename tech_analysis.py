@@ -295,11 +295,15 @@ def analyze_institutional(df_inst: pd.DataFrame) -> tuple[int, list[tuple], dict
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Macro event calendar — FOMC / PCE / CPI, informational only (no score impact)
+# Macro event calendar — FOMC / PCE / GDP / CPI / PPI / NFP, informational only
+# (no score impact)
 # ─────────────────────────────────────────────────────────────────────────────
-# ponytail: each source is scraped from its official government calendar page
-# (stable table/markup, no ToS issue) and fails silently on its own — one
-# source breaking (page redesign, network hiccup) never blocks the others.
+# ponytail: FOMC/PCE/GDP are scraped from official government calendar pages
+# (stable table/markup, no ToS issue). CPI/PPI/NFP come from the ForexFactory
+# weekly calendar JSON (no API key needed) because bls.gov blocks datacenter
+# IPs (403) and FRED needs a key; FRED stays as an optional extra source when
+# FRED_API_KEY is set. Every source fails silently on its own — one source
+# breaking (page redesign, network hiccup) never blocks the others.
 
 _UA = {"User-Agent": "Mozilla/5.0"}
 
@@ -350,10 +354,45 @@ def _parse_bea_events(html: str, today: date, horizon: date) -> list[dict]:
     return events
 
 
+# ForexFactory weekly calendar titles → banner labels. Exact-title match only:
+# 'Core PPI m/m' / 'Core CPI m/m' share the same release slot as the headline
+# print, so matching them too would double-list one event.
+_FF_EVENT_NAMES = {
+    'PPI m/m': '美國PPI公布',
+    'CPI m/m': '美國CPI公布',
+    'Non-Farm Employment Change': '美國非農就業報告(NFP)',
+}
+
+
+def _parse_ff_events(data, today: date, horizon: date) -> list[dict]:
+    """CPI/PPI/NFP release dates from the ForexFactory calendar JSON.
+
+    This is the no-API-key path: bls.gov 403s datacenter IPs and FRED needs a
+    key, so without this feed CPI/PPI/NFP never reach the banner in cloud runs.
+    """
+    events = []
+    if not isinstance(data, list):
+        return events
+    for item in data:
+        if not isinstance(item, dict) or item.get('country') != 'USD':
+            continue
+        name = _FF_EVENT_NAMES.get(item.get('title'))
+        if not name:
+            continue
+        try:
+            d = datetime.fromisoformat(str(item.get('date'))).date()
+        except ValueError:
+            continue
+        if today <= d <= horizon:
+            events.append({'date': d, 'name': name})
+    return events
+
+
 def fetch_macro_events(days_ahead: int = 7) -> list[dict]:
     """Best-effort scrape of upcoming macro events within `days_ahead` days.
     Each source fails silently and independently — a missing FRED_API_KEY
-    just means CPI is skipped, a federalreserve.gov redesign just means FOMC
+    just means the FRED cross-check is skipped (CPI/PPI/NFP still come from
+    the ForexFactory feed), a federalreserve.gov redesign just means FOMC
     is skipped, etc.
     """
     today   = date.today()
@@ -375,9 +414,22 @@ def fetch_macro_events(days_ahead: int = 7) -> list[dict]:
     except Exception:
         pass
 
+    # CPI/PPI/NFP without an API key. The feed is one calendar week per file,
+    # so a 7-day horizon starting late in the week needs next week's file too
+    # (which 404s until it is published — that failure is expected and silent).
+    for feed in ("ff_calendar_thisweek.json", "ff_calendar_nextweek.json"):
+        try:
+            data = requests.get(
+                f"https://nfs.faireconomy.media/{feed}", headers=_UA, timeout=10,
+            ).json()
+            events += _parse_ff_events(data, today, horizon)
+        except Exception:
+            pass
+
     api_key = os.environ.get('FRED_API_KEY')
     if api_key:
-        for release_id, name in [(10, '美國CPI公布'), (50, '美國非農就業報告(NFP)')]:
+        for release_id, name in [(10, '美國CPI公布'), (46, '美國PPI公布'),
+                                 (50, '美國非農就業報告(NFP)')]:
             try:
                 resp = requests.get(
                     "https://api.stlouisfed.org/fred/release/dates",
@@ -400,8 +452,16 @@ def fetch_macro_events(days_ahead: int = 7) -> list[dict]:
             except Exception:
                 pass
 
-    events.sort(key=lambda e: e['date'])
-    return events
+    # The same release can arrive from two sources (ForexFactory + FRED).
+    seen = set()
+    unique = []
+    for e in events:
+        key = (e['date'], e['name'])
+        if key not in seen:
+            seen.add(key)
+            unique.append(e)
+    unique.sort(key=lambda e: e['date'])
+    return unique
 
 
 # TWII < MA60 gate (2026-11 backtest, variant H): oversold-rebound signals kept

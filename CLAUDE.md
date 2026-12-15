@@ -8,10 +8,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Install dependencies
 pip install -r requirements.txt
 
-# Load FRED_API_KEY (needed for CPI/NFP in the macro-event banner) — .env is
-# gitignored, never commit it. Source it once per shell session before running
-# any script below; without it, CPI/NFP are silently skipped (FOMC/PCE/GDP
-# don't need a key and always work).
+# Load FRED_API_KEY (optional FRED cross-check for CPI/PPI/NFP in the
+# macro-event banner) — .env is gitignored, never commit it. Source it once
+# per shell session before running any script below; without it, CPI/PPI/NFP
+# still work via the key-free ForexFactory calendar feed (bls.gov 403s
+# datacenter IPs, so the official BLS schedule pages are not scrapable).
 source .env
 
 # Run technical analysis on one or more Taiwan stock codes
@@ -79,7 +80,7 @@ Data flows in this order:
 
 6. **Output** — `fmt_report()` formats the full report including indicator snapshot, institutional breakdown, condition backtest table, and final recommendation. When multiple symbols are passed, `main()` also prints `fmt_summary_table()` at the end — a comparison table pre-sorted 強力加碼 → 加碼 → 持平 → 減碼 → 強力減碼 (ties broken by combined score, descending), via the shared `_REC_RANK`/`_REC_ICON` constants.
 
-`fetch_macro_events()` is a separate, informational-only overlay: scrapes FOMC (federalreserve.gov), PCE/GDP (bea.gov), and — if `FRED_API_KEY` is set — CPI/NFP (FRED API) for events in the next 7 days, printed once as a warning banner before the per-stock loop. `fetch_stock_earnings_date()` does the same per-stock via yfinance's earnings calendar. Neither affects scoring.
+`fetch_macro_events()` is a separate, informational-only overlay: scrapes FOMC (federalreserve.gov), PCE/GDP (bea.gov), CPI/PPI/NFP (ForexFactory weekly calendar JSON, no API key; FRED API as an extra source when `FRED_API_KEY` is set) for events in the next 7 days, printed once as a warning banner before the per-stock loop. `fetch_stock_earnings_date()` does the same per-stock via yfinance's earnings calendar. Neither affects scoring.
 
 ### `fundamentals.py` — fundamental snapshot (reference only)
 
