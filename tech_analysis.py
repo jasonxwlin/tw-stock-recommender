@@ -634,9 +634,23 @@ def fetch_futures_sentiment() -> dict:
     for d in close.index[-1 - FUTURES_BACKFILL_DAYS:-1]:
         _get_or_fetch_futures_entry(cache, d.strftime("%Y/%m/%d"))
 
+    # Intraday runs (the noon cron): today's TAIFEX institutional futures
+    # aren't published until ~15:00, so today's entry is always missing and
+    # the overlay used to drop to 0 despite yesterday's entry sitting in the
+    # cache. Fall back to the most recent available trading day instead,
+    # labelled with its date — same convention as 三大法人 intraday.
+    as_of = date_str
+    if entry is None:
+        for d in reversed(close.index[-1 - FUTURES_BACKFILL_DAYS:-1]):
+            cached = cache.get(d.strftime("%Y/%m/%d"))
+            if isinstance(cached, dict) and cached.get('net') is not None:
+                entry, as_of = cached, d.strftime("%Y/%m/%d")
+                break
+
     result = {
         'net_pos':     entry.get('net')   if entry else None,
         'short_oi':    entry.get('short') if entry else None,
+        'as_of':       as_of if entry else None,
         'sample_n':    len(cache),
         'bonus':       0.0,
         'short_bonus': 0.0,

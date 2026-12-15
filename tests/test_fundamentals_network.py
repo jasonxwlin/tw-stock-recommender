@@ -209,6 +209,16 @@ def test_fetch_quality_trend_computes_roe_and_gross_margin_oldest_first():
     assert abs(rows[1]['gross_margin'] - 40.0) < 1e-9  # 400/1000*100
 
 
+def test_fetch_quality_trend_accepts_operating_revenue_row():
+    # Regression: Yahoo renamed 'Total Revenue' to 'Operating Revenue' for TW
+    # tickers, which silently N/A'd every gross margin in live runs.
+    t = _fake_ticker()
+    t.quarterly_financials.index = ['Operating Revenue', 'Gross Profit', 'Net Income']
+    with mock.patch.object(f.yf, "Ticker", return_value=t):
+        rows = f.fetch_quality_trend('2330.TW', quarters=2)
+    assert abs(rows[1]['gross_margin'] - 40.0) < 1e-9
+
+
 def test_fetch_quality_trend_returns_empty_when_no_financial_data():
     with mock.patch.object(f.yf, "Ticker", return_value=_fake_ticker(with_data=False)):
         assert f.fetch_quality_trend('2330.TW') == []

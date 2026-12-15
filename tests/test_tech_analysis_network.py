@@ -301,6 +301,18 @@ def test_fetch_buffett_indicator_uses_twse_market_cap():
     assert result['level'] in {"嚴重低估", "合理", "略偏高", "偏高", "高估"}
 
 
+def test_fetch_buffett_indicator_reads_twse_tables_shape():
+    # TWSE reshaped MI_INDEX: rows moved under tables[].data, top-level
+    # data[] is empty — the old parser never found 總市值 and always fell
+    # back to the TWII estimate.
+    twse_data = {'data': [], 'tables': [{'title': '大盤統計資訊',
+                                         'data': [['總市值(百萬元)', '2,000,000,000']]}]}
+    with mock.patch.object(ta.requests, "get", return_value=_resp(json_data=twse_data)):
+        result = ta.fetch_buffett_indicator()
+    assert result['note'] == "TWSE實時"
+    assert result['gdp_year'] == 2025
+
+
 def test_fetch_buffett_indicator_falls_back_to_twii_estimate():
     with mock.patch.object(ta.requests, "get", return_value=_resp(json_data={'data': []})), \
          mock.patch.object(ta.yf, "download", return_value=pd.DataFrame({'Close': [20000.0]})):
@@ -315,11 +327,11 @@ def test_fetch_buffett_indicator_returns_empty_when_both_sources_fail():
 
 
 def test_fetch_buffett_indicator_classifies_each_level():
-    # ratio (%) = market_cap_bn / 23599 * 100; drive market_cap_bn via the TWII
+    # ratio (%) = market_cap_bn / 28820 * 100 (2025 nominal GDP, NT$ bn); drive market_cap_bn via the TWII
     # fallback (idx * 3.0) so each bucket boundary is hit precisely.
     cases = [(60, "嚴重低估"), (100, "合理"), (140, "略偏高"), (180, "偏高"), (250, "高估")]
     for ratio_pct, expected_level in cases:
-        idx = (ratio_pct / 100 * 23_599) / 3.0
+        idx = (ratio_pct / 100 * 28_820) / 3.0
         with mock.patch.object(ta.requests, "get", side_effect=Exception("boom")), \
              mock.patch.object(ta.yf, "download", return_value=pd.DataFrame({'Close': [idx]})):
             result = ta.fetch_buffett_indicator()
