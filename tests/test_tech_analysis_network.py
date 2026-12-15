@@ -16,6 +16,7 @@ import pandas as pd
 import requests as real_requests
 
 import tech_analysis as ta
+from core import macro_events
 
 
 def _resp(json_data=None, text="", status_code=200):
@@ -354,7 +355,7 @@ def test_fetch_macro_events_combines_all_sources(monkeypatch):
             return _resp(json_data={'release_dates': [{'date': '2026-01-25'}]})
         raise AssertionError(f"unexpected URL {url}")
 
-    with mock.patch.object(ta, "date") as mock_date, \
+    with mock.patch.object(macro_events, "date") as mock_date, \
          mock.patch.object(ta.requests, "get", side_effect=fake_get):
         mock_date.today.return_value = today
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
@@ -371,9 +372,36 @@ def test_fetch_macro_events_skips_fred_without_api_key(monkeypatch):
     with mock.patch.object(ta.requests, "get", return_value=_resp(text="")) as m:
         events = ta.fetch_macro_events(days_ahead=7)
     assert events == []
-    # only FOMC + BEA calls, never stlouisfed
+    # FOMC + BEA + ForexFactory calls, never stlouisfed
     called_urls = [c.args[0] for c in m.call_args_list]
     assert not any("stlouisfed" in u for u in called_urls)
+
+
+def test_fetch_macro_events_cpi_ppi_without_api_key(monkeypatch):
+    # Regression: CPI/PPI used to need FRED_API_KEY, so cloud runs (no key)
+    # silently missed both. The ForexFactory feed needs no key.
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    today = date(2026, 12, 14)
+    ff = [
+        {'title': 'PPI m/m', 'country': 'USD', 'date': '2026-12-15T08:30:00-05:00'},
+        {'title': 'CPI m/m', 'country': 'USD', 'date': '2026-12-18T08:30:00-05:00'},
+    ]
+
+    def fake_get(url, **kwargs):
+        if "faireconomy" in url:
+            return _resp(json_data=ff)
+        return _resp(text="")
+
+    with mock.patch.object(macro_events, "date") as mock_date, \
+         mock.patch.object(ta.requests, "get", side_effect=fake_get):
+        mock_date.today.return_value = today
+        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        events = ta.fetch_macro_events(days_ahead=7)
+
+    # thisweek + nextweek feeds return the same rows; dedupe keeps one each
+    assert [(str(e['date']), e['name']) for e in events] == [
+        ('2026-12-15', '美國PPI公布'), ('2026-12-18', '美國CPI公布'),
+    ]
 
 
 def test_fetch_macro_events_handles_source_exceptions_gracefully(monkeypatch):

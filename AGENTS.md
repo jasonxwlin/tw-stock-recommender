@@ -10,7 +10,7 @@ For development details (architecture, tests, coverage gate, pylint), see `CLAUD
 
 ```bash
 pip install -r requirements.txt
-source .env   # optional: FRED_API_KEY enables CPI/NFP in the macro-event banner; never commit .env
+source .env   # optional: FRED_API_KEY adds a FRED cross-check for CPI/PPI/NFP in the macro-event banner (they already work key-free via the ForexFactory calendar feed); never commit .env
 ```
 
 ## 股票分析流程 (stock analysis workflow)
@@ -31,7 +31,7 @@ python3 podcast.py                 # 股癌 latest episodes — reference only, 
 ```
 
 Read each script's **full** output. Never truncate with `tail` — the 7-day 重大事件 banner
-(FOMC/PCE/GDP/CPI/NFP) prints at the very top of `tech_analysis.py`'s output.
+(FOMC/PCE/GDP/CPI/PPI/NFP) prints at the very top of `tech_analysis.py`'s output.
 
 ### Report layout (Traditional Chinese, in this order)
 
