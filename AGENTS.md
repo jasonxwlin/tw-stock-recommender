@@ -24,10 +24,10 @@ conversation; if there is none, ask.
 Run the four scripts **one at a time, not in parallel** (TWSE/TPEx rate-limit parallel bursts):
 
 ```bash
-python3 tech_analysis.py <args>    # 技術面 — the ONLY module that scores and recommends
-python3 fundamentals.py <args>     # 基本面 — reference only, no score
-python3 news.py <args>             # 消息面 — reference only, no score
-python3 podcast.py                 # 股癌 latest episodes — reference only, no score (no args)
+uv run python3 tech_analysis.py <args>    # 技術面 — the ONLY module that scores and recommends
+uv run python3 fundamentals.py <args>     # 基本面 — reference only, no score
+uv run python3 news.py <args>             # 消息面 — reference only, no score
+uv run python3 podcast.py                 # 股癌 latest episodes — reference only, no score (no args)
 ```
 
 Read each script's **full** output. Never truncate with `tail` — the 7-day 重大事件 banner
@@ -98,8 +98,8 @@ Read each script's **full** output. Never truncate with `tail` — the 7-day 重
 
 ## Single-module runs
 
-- Technical only: `python3 tech_analysis.py <args>` → sections 1–3 (+ 綜合表 the script prints) + 免責聲明.
-- Fundamentals only: `python3 fundamentals.py <args>` → section 4 + 免責聲明.
-- News only: `python3 news.py <args>` → section 5 + 免責聲明.
-- 股癌 only: `python3 podcast.py` → section 6 + 免責聲明.
-- 3-year strategy backtest: `python3 backtest_annual.py <code-or-name>`.
+- Technical only: `uv run python3 tech_analysis.py <args>` → sections 1–3 (+ 綜合表 the script prints) + 免責聲明.
+- Fundamentals only: `uv run python3 fundamentals.py <args>` → section 4 + 免責聲明.
+- News only: `uv run python3 news.py <args>` → section 5 + 免責聲明.
+- 股癌 only: `uv run python3 podcast.py` → section 6 + 免責聲明.
+- 3-year strategy backtest: `uv run python3 backtest_annual.py <code-or-name>`.

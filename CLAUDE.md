@@ -5,8 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-# Install dependencies
-pip install -r requirements.txt
+# Install dependencies into the repo's .venv (uv run uses it; plain python3 may
+# not work, e.g. on macOS without Xcode developer tools)
+uv venv
+uv pip install -r requirements.txt
 
 # Load FRED_API_KEY (optional FRED cross-check for CPI/PPI/NFP in the
 # macro-event banner) — .env is gitignored, never commit it. Source it once
@@ -16,35 +18,35 @@ pip install -r requirements.txt
 source .env
 
 # Run technical analysis on one or more Taiwan stock codes
-python3 tech_analysis.py 2330
-python3 tech_analysis.py 2330 2317 0050
+uv run python3 tech_analysis.py 2330
+uv run python3 tech_analysis.py 2330 2317 0050
 # Company names work too (all four scripts) — resolved via core.fetchers.resolve_symbol()
 # against the TWSE+TPEx company list: exact short name, else unique substring
-python3 tech_analysis.py 台積電 日月光
+uv run python3 tech_analysis.py 台積電 日月光
 
 # Run fundamental snapshot (current P/E & P/B, revenue trend, profitability trend)
 # Reference only — does not score or feed into tech_analysis.py's recommendation
-python3 fundamentals.py 2330
+uv run python3 fundamentals.py 2330
 
 # Run news snapshot (recent Chinese + English headlines, for you to read and judge)
 # Reference only — no sentiment score, does not feed into tech_analysis.py's recommendation
-python3 news.py 2330
+uv run python3 news.py 2330
 
 # List the latest 股癌 (Gooaye) podcast episodes (no args). Reference only — the
 # workflow web-searches community notes for the content; nothing is scored
-python3 podcast.py
+uv run python3 podcast.py
 
 # Run 3-year walk-forward backtest for a stock
-python3 backtest_annual.py 2330
+uv run python3 backtest_annual.py 2330
 
 # Run all self-checks under pytest, with coverage (gated at >=90% via pytest.ini)
-# Each file is also directly runnable via `python3 tests/test_x.py` — same
+# Each file is also directly runnable via `uv run python3 tests/test_x.py` — same
 # assert-based tests, no pytest required for that path (network-mocked tests
-# that need pytest fixtures print SKIP when run that way; use `pytest` for those)
-pytest
+# that need pytest fixtures print SKIP when run that way; use `uv run pytest` for those)
+uv run pytest
 ```
 
-No build step — `tests/test_*.py` are assert-based self-checks covering both pure logic (parsing, scoring math, condition/backtest engine) and network-facing `fetch_*` functions (mocked at the `requests`/`yfinance` boundary — no real network calls). `tests/test_*_core.py` / `tests/test_*.py` cover pure logic; `tests/test_*_network.py` covers the mocked fetchers, `fmt_report`, and `main()`. Coverage across `tech_analysis.py`/`fundamentals.py`/`news.py` is ~96% and enforced at >=90% by `pytest.ini`. They run under `pytest` (auto-discovered from `tests/`) or standalone via `python3 tests/test_x.py`.
+No build step — `tests/test_*.py` are assert-based self-checks covering both pure logic (parsing, scoring math, condition/backtest engine) and network-facing `fetch_*` functions (mocked at the `requests`/`yfinance` boundary — no real network calls). `tests/test_*_core.py` / `tests/test_*.py` cover pure logic; `tests/test_*_network.py` covers the mocked fetchers, `fmt_report`, and `main()`. Coverage across `tech_analysis.py`/`fundamentals.py`/`news.py` is ~96% and enforced at >=90% by `pytest.ini`. They run under `pytest` (auto-discovered from `tests/`) or standalone via `uv run python3 tests/test_x.py`.
 
 ## Architecture
 
