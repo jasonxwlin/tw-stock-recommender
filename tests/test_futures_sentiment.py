@@ -178,3 +178,43 @@ def test_fallback_scans_cache_not_twii_bar_dates(tmp_path):
 
     assert result["as_of"] == skipped.strftime("%Y/%m/%d")
     assert result["net_pos"] == -93429.0
+
+
+def test_backfill_attempts_day_missing_from_twii_bars(tmp_path):
+    """Backfill must key off calendar weekdays, not TWII bar dates: if Yahoo
+    skips yesterday's bar and yesterday isn't cached yet, the old index-keyed
+    backfill never attempted it (2026-12-18 noon report stayed on 12/16
+    futures data while 12/17 was already published). The newest missing day
+    also gets one retry against a transient TAIFEX/Cloudflare block."""
+    cache_file = tmp_path / "cache.json"
+    twii = _fake_twii(n=60)
+    yesterday = twii.index[-2]
+    twii = twii.drop(index=yesterday)  # yesterday: no TWII bar, not cached
+    cache = {}
+    for i, d in enumerate(twii.index[-20:-1]):
+        cache[d.strftime("%Y/%m/%d")] = {
+            "net":   -50000.0 + (i % 5) * 8000.0,
+            "short":  90000.0 + (i % 5) * 3000.0,
+        }
+    cache_file.write_text(json.dumps(cache))
+
+    yesterday_str = yesterday.strftime("%Y/%m/%d")
+    attempts = {"n": 0}
+
+    def flaky_fetch(date_str):
+        if date_str != yesterday_str:
+            return None, None
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            return None, None  # transient block
+        return -101935.0, 108000.0
+
+    with mock.patch.object(ta, "FUTURES_CACHE_FILE", cache_file), \
+         mock.patch("yfinance.download", return_value=twii), \
+         mock.patch.object(ta.time, "sleep", return_value=None), \
+         mock.patch.object(ta, "fetch_futures_net_position", side_effect=flaky_fetch):
+        result = ta.fetch_futures_sentiment()
+
+    assert attempts["n"] == 2
+    assert result["as_of"] == yesterday_str
+    assert result["net_pos"] == -101935.0

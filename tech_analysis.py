@@ -566,12 +566,21 @@ def _fetch_twii_close() -> pd.Series | None:
         return None
 
 
-def _get_or_fetch_futures_entry(cache: dict, date_str: str) -> dict | None:
-    """Look up today's cached TAIFEX entry, fetching (and caching) it if missing."""
+def _get_or_fetch_futures_entry(cache: dict, date_str: str, attempts: int = 1) -> dict | None:
+    """Look up today's cached TAIFEX entry, fetching (and caching) it if missing.
+
+    attempts > 1 retries a failed fetch after a short pause — TAIFEX fronts
+    these queries with Cloudflare, so a single transient block otherwise
+    leaves the newest published day missing until the next run.
+    """
     entry = cache.get(date_str)
     if not isinstance(entry, dict):  # missing, or legacy plain-float cache format
         entry = None
-    if entry is None:
+    for attempt in range(attempts):
+        if entry is not None:
+            break
+        if attempt:
+            time.sleep(2)
         net_val, short_val = fetch_futures_net_position(date_str)
         if net_val is not None:
             entry = {'net': net_val, 'short': short_val}
@@ -631,8 +640,23 @@ def fetch_futures_sentiment() -> dict:
 
     cache = _load_futures_cache()
     entry = _get_or_fetch_futures_entry(cache, date_str)
-    for d in close.index[-1 - FUTURES_BACKFILL_DAYS:-1]:
-        _get_or_fetch_futures_entry(cache, d.strftime("%Y/%m/%d"))
+    # Backfill by calendar weekday, not TWII bar dates: Yahoo's ^TWII series
+    # sometimes skips a trading day (2026-12-15 at the 12/16 run), and keying
+    # the backfill to index dates then never even attempts the skipped day —
+    # the same hole PR #24 fixed in the fallback scan below. Holidays simply
+    # fetch as no-data. The newest missing day gets one retry: it is the one
+    # the noon report will actually use; on 2026-12-18 that day (12/17, net
+    # short 101,935) was published yet the report still used 12/16 data.
+    cursor = pd.Timestamp(date_str) - pd.Timedelta(days=1)
+    remaining = FUTURES_BACKFILL_DAYS
+    while remaining > 0:
+        if cursor.weekday() < 5:
+            _get_or_fetch_futures_entry(
+                cache, cursor.strftime("%Y/%m/%d"),
+                attempts=2 if remaining == FUTURES_BACKFILL_DAYS else 1,
+            )
+            remaining -= 1
+        cursor -= pd.Timedelta(days=1)
 
     # Intraday runs (the noon cron): today's TAIFEX institutional futures
     # aren't published until ~15:00, so today's entry is always missing and
