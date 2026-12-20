@@ -152,3 +152,29 @@ def test_intraday_run_falls_back_to_previous_trading_day(tmp_path):
     assert result["as_of"] == yesterday
     assert result["net_pos"] == cache[yesterday]["net"]
     assert result["short_oi"] == cache[yesterday]["short"]
+
+
+def test_fallback_scans_cache_not_twii_bar_dates(tmp_path):
+    """Yahoo ^TWII sometimes skips a trading day (2026-12-15 missing at the
+    12/16 noon run); the fallback must still find the cached entry for the
+    skipped day instead of jumping to the day before it."""
+    cache_file = tmp_path / "cache.json"
+    twii = _fake_twii(n=60)
+    skipped = twii.index[-2]  # yesterday: cached, but no TWII bar
+    twii = twii.drop(index=skipped)
+    cache = {}
+    for i, d in enumerate(twii.index[-20:-1]):
+        cache[d.strftime("%Y/%m/%d")] = {
+            "net":   -50000.0 + (i % 5) * 8000.0,
+            "short":  90000.0 + (i % 5) * 3000.0,
+        }
+    cache[skipped.strftime("%Y/%m/%d")] = {"net": -93429.0, "short": 106986.0}
+    cache_file.write_text(json.dumps(cache))
+
+    with mock.patch.object(ta, "FUTURES_CACHE_FILE", cache_file), \
+         mock.patch("yfinance.download", return_value=twii), \
+         mock.patch.object(ta, "fetch_futures_net_position", return_value=(None, None)):
+        result = ta.fetch_futures_sentiment()
+
+    assert result["as_of"] == skipped.strftime("%Y/%m/%d")
+    assert result["net_pos"] == -93429.0

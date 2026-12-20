@@ -641,10 +641,16 @@ def fetch_futures_sentiment() -> dict:
     # labelled with its date — same convention as 三大法人 intraday.
     as_of = date_str
     if entry is None:
-        for d in reversed(close.index[-1 - FUTURES_BACKFILL_DAYS:-1]):
-            cached = cache.get(d.strftime("%Y/%m/%d"))
+        # Scan the cache itself, not TWII bar dates: Yahoo's ^TWII series
+        # sometimes skips a trading day (2026-12-15 missing at the 12/16
+        # noon run), and keying the fallback to index dates then skipped
+        # the cached 12/15 entry and used 12/14 instead.
+        for cached_date in sorted(cache, reverse=True):
+            if cached_date >= date_str:
+                continue
+            cached = cache[cached_date]
             if isinstance(cached, dict) and cached.get('net') is not None:
-                entry, as_of = cached, d.strftime("%Y/%m/%d")
+                entry, as_of = cached, cached_date
                 break
 
     result = {
