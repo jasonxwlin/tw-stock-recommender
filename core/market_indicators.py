@@ -18,6 +18,22 @@ import yfinance as yf  # pylint: disable=wrong-import-position
 _TWSE_HDR = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.twse.com.tw/'}
 
 
+def vix_strategy_signal(val: float) -> tuple[str, str]:
+    """VIX timing rule: buy at 30, buy more at 40+, sell when VIX touches 14.
+
+    Market-level signal only — it does not enter the per-stock combined
+    score, so the backtested tech/institutional/regime scoring is unchanged.
+    Between the thresholds the rule says to wait.
+    """
+    if val >= 40:
+        return "買入更多", "VIX ≥ 40，市場極度恐慌，依規則買入更多股票"
+    if val >= 30:
+        return "買入", "VIX ≥ 30，市場恐慌，依規則買入股票"
+    if val <= 14:
+        return "賣出", "VIX ≤ 14，市場極度樂觀，依規則賣出股票"
+    return "等待", "VIX 介於 14 與 30 之間，依規則無動作，耐心等待"
+
+
 def fetch_vix() -> dict:
     """Fetch CBOE VIX fear index from Yahoo Finance."""
     try:
@@ -39,7 +55,9 @@ def fetch_vix() -> dict:
             level, desc = "恐慌", "市場恐慌情緒，歷史上常現買點"
         else:
             level, desc = "極度恐慌", "市場極度恐慌，可能是逢低布局機會"
-        return {'value': val, 'level': level, 'desc': desc}
+        signal, signal_desc = vix_strategy_signal(val)
+        return {'value': val, 'level': level, 'desc': desc,
+                'signal': signal, 'signal_desc': signal_desc}
     except Exception:
         return {}
 

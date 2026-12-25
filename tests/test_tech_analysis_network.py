@@ -278,6 +278,17 @@ def test_fetch_vix_classifies_each_level():
         assert result['level'] == expected_level, (value, result)
 
 
+def test_fetch_vix_strategy_signal_thresholds():
+    # Rule: VIX >= 30 buy, >= 40 buy more, <= 14 sell, otherwise wait.
+    cases = [(13.9, "賣出"), (14.0, "賣出"), (14.1, "等待"), (29.9, "等待"),
+             (30.0, "買入"), (39.9, "買入"), (40.0, "買入更多"), (55.0, "買入更多")]
+    for value, expected_signal in cases:
+        with mock.patch.object(ta.yf, "download", return_value=_vix_df(value)):
+            result = ta.fetch_vix()
+        assert result['signal'] == expected_signal, (value, result)
+        assert result['signal_desc']
+
+
 def test_fetch_vix_flattens_multiindex():
     with mock.patch.object(ta.yf, "download", return_value=_vix_df(18.0, multiindex=True)):
         result = ta.fetch_vix()

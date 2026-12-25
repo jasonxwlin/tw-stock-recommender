@@ -112,6 +112,11 @@ def _fmt_market(r: dict, w: int) -> list[str]:
             f"    恐慌指數(VIX): {vix['value']:.1f}  "
             f"[{vix['level']}]  {vix['desc']}"
         )
+        if vix.get('signal'):
+            lines.append(
+                f"    VIX策略訊號: {vix['signal']}（{vix['signal_desc']}；"
+                "規則：VIX≥30 買入、≥40 買入更多、≤14 賣出）"
+            )
     if buffett:
         cap_t  = buffett['market_cap_bn'] / 1_000
         gdp_t  = buffett['gdp_bn']        / 1_000
