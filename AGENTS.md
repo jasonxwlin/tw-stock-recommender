@@ -36,7 +36,7 @@ Read each script's **full** output. Never truncate with `tail` — the 7-day 重
 ### Report layout (Traditional Chinese, in this order)
 
 1. **重大事件** — the macro-event banner, if any; note if prices are intraday (market open 09:00–13:30 Taipei).
-2. **市場環境** — TWII vs MA200 regime and its score bonus, VIX, Buffett indicator, 外資期貨 positioning.
+2. **市場環境** — TWII vs MA200 regime and its score bonus, VIX and its 策略訊號 (rule: VIX ≥30 買入、≥40 買入更多、≤14 賣出、otherwise 等待; market-level signal only, not part of the per-stock score — say plainly when it conflicts with the model's labels), Buffett indicator, 外資期貨 positioning.
 3. **技術面（唯一計分）** — per stock: 收盤價, K/RSI, 技術分, 籌碼分, 合計, 建議.
    - Single stock: 3–4 sentence commentary (key ★ signals, institutional flow vs technicals, risk/reward).
    - Multiple stocks: a short 觀察 list of what stands out.
