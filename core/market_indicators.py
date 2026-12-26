@@ -18,26 +18,47 @@ import yfinance as yf  # pylint: disable=wrong-import-position
 _TWSE_HDR = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.twse.com.tw/'}
 
 
-def vix_strategy_signal(val: float) -> tuple[str, str]:
-    """VIX timing rule: buy at 30, buy more at 40+, sell when VIX touches 14.
+def vix_strategy_state(history: list[tuple[str, float]]) -> tuple[str, str]:
+    """Stateful VIX timing rule over (date, close) history, oldest first.
 
-    Market-level signal only — it does not enter the per-stock combined
-    score, so the backtested tech/institutional/regime scoring is unchanged.
-    Between the thresholds the rule says to wait.
+    Buy when VIX reaches 30, buy more at 40+, sell when VIX touches 14 —
+    so between triggers the state is 持有中 (with distance to the sell
+    line) or 等待 (with distance to the buy line), not just today's zone.
+    Market-level signal only; it does not enter the per-stock score.
     """
-    if val >= 40:
+    holding = False
+    bought_more = False
+    buy_date = buy_value = sell_date = None
+    for date, val in history:
+        if not holding and val >= 30:
+            holding, bought_more = True, val >= 40
+            buy_date, buy_value = date, val
+        elif holding and val >= 40:
+            bought_more = True
+        elif holding and val <= 14:
+            holding, sell_date = False, date
+    val = history[-1][1]
+    if holding and val >= 40:
         return "買入更多", "VIX ≥ 40，市場極度恐慌，依規則買入更多股票"
-    if val >= 30:
+    if holding and val >= 30:
         return "買入", "VIX ≥ 30，市場恐慌，依規則買入股票"
+    if holding:
+        extra = "（其間曾觸發買入更多）" if bought_more else ""
+        return "持有中", (
+            f"{buy_date} VIX {buy_value:.1f} 觸發買入{extra}，"
+            f"距賣出線 14 還差 {val - 14:.2f}"
+        )
+    if val <= 14 and sell_date == history[-1][0]:
+        return "賣出", f"VIX 觸及 14（{sell_date}），依規則賣出股票"
     if val <= 14:
-        return "賣出", "VIX ≤ 14，市場極度樂觀，依規則賣出股票"
-    return "等待", "VIX 介於 14 與 30 之間，依規則無動作，耐心等待"
+        return "等待", "VIX ≤ 14 但目前無持有部位，等待 VIX 回到 30 的買入時機"
+    return "等待", f"目前空手，距買入線 30 還差 {30 - val:.2f}，耐心等待"
 
 
 def fetch_vix() -> dict:
-    """Fetch CBOE VIX fear index from Yahoo Finance."""
+    """Fetch CBOE VIX fear index from Yahoo Finance (2y for strategy state)."""
     try:
-        df = yf.download("^VIX", period="5d", progress=False, auto_adjust=True)
+        df = yf.download("^VIX", period="2y", progress=False, auto_adjust=True)
         if df.empty:
             return {}
         if isinstance(df.columns, pd.MultiIndex):
@@ -55,7 +76,12 @@ def fetch_vix() -> dict:
             level, desc = "恐慌", "市場恐慌情緒，歷史上常現買點"
         else:
             level, desc = "極度恐慌", "市場極度恐慌，可能是逢低布局機會"
-        signal, signal_desc = vix_strategy_signal(val)
+        history = [
+            (idx.strftime('%Y-%m-%d') if hasattr(idx, 'strftime') else str(idx),
+             float(close))
+            for idx, close in df['Close'].items() if pd.notna(close)
+        ]
+        signal, signal_desc = vix_strategy_state(history)
         return {'value': val, 'level': level, 'desc': desc,
                 'signal': signal, 'signal_desc': signal_desc}
     except Exception:
